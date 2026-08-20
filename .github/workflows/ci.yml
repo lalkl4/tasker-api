@@ -104,6 +104,10 @@ jobs:
           # arm64 нужен самохостерам на Raspberry Pi и дешёвых ARM-серверах
           platforms: linux/amd64,linux/arm64
           push: true
+          # Версия попадает в образ отсюда и больше нигде не записана:
+          # для тега v1.4.2 это 1.4.2, для ветки — имя ветки
+          build-args: |
+            VERSION=${{ steps.meta.outputs.version }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha

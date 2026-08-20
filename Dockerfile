@@ -1,5 +1,10 @@
 FROM python:3.13-slim
 
+# Единственный источник версии — git-тег: CI передаёт его сюда, отсюда он
+# попадает в /.well-known/tasker. Нигде в исходниках версия не записана.
+ARG VERSION=0.0.0+dev
+ENV TASKER_BUILD_VERSION=$VERSION
+
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1
@@ -11,6 +16,8 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY app/ ./app/
+COPY migrations/ ./migrations/
+COPY alembic.ini .
 
 RUN useradd --create-home --uid 10001 appuser \
     && mkdir -p /app/data \

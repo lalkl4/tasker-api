@@ -8,7 +8,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
 from app.config import API_VERSIONS, MIN_CLIENT_VERSION, SERVER_VERSION, get_settings
-from app.database import Base, engine
+from app.database import engine
 from app.routers import auth, projects, stats, tasks
 from app.schemas import Discovery
 
@@ -28,7 +28,9 @@ CAPABILITIES = [
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    Base.metadata.create_all(bind=engine)
+    # Схему создаёт и меняет только Alembic. Держать здесь create_all нельзя:
+    # тогда на новых стендах схема появлялась бы из моделей, а на старых из
+    # миграций, и однажды они разошлись бы незаметно.
     yield
 
 

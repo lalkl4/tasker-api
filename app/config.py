@@ -1,14 +1,20 @@
 """Настройки сервера. Всё читается из переменных окружения с префиксом TASKER_."""
 
+import os
 import secrets
 from functools import lru_cache
 from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-# Версия сервера и то, какие версии API он умеет отдавать.
-# Клиент узнаёт это через /.well-known/tasker и подстраивается.
-SERVER_VERSION = "2.0.0"
+# Версию проставляет сборка из git-тега (Dockerfile: ARG VERSION), поэтому
+# в исходниках её нет и правится она ровно в одном месте — теге. Вне сборки
+# работает запасное значение, по которому сразу видно, что это не релиз.
+SERVER_VERSION = os.environ.get("TASKER_BUILD_VERSION") or "0.0.0+dev"
+
+# Версия API живёт своей жизнью и меняется куда реже версии продукта:
+# v1 переживёт много выпусков. Новые умения клиент узнаёт из capabilities,
+# а не из номера.
 API_VERSIONS = ["v1"]
 MIN_CLIENT_VERSION = "1.0.0"
 
