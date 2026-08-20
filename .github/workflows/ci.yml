@@ -1,0 +1,144 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: pip install -r requirements-dev.txt
+      - name: Проверка стиля
+        run: ruff check .
+      - name: Проверка форматирования
+        run: ruff format --check .
+
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # Одни и те же тесты обязаны проходить на обеих СУБД: SQLite нужен
+        # самохостерам в один контейнер, PostgreSQL — боевому развёртыванию
+        database: [sqlite, postgres]
+
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: tasker
+          POSTGRES_PASSWORD: tasker
+          POSTGRES_DB: tasker_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U tasker"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: pip install -r requirements-dev.txt
+
+      - name: Тесты
+        env:
+          TASKER_DATABASE_URL: ${{ matrix.database == 'postgres'
+            && 'postgresql+psycopg://tasker:tasker@localhost:5432/tasker_test'
+            || '' }}
+        run: pytest -v
+
+  build:
+    needs: [lint, test]
+    runs-on: ubuntu-latest
+    # Образ собираем только для веток и тегов, для pull request достаточно тестов
+    if: github.event_name == 'push'
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Вход в GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Теги и метки
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          tags: |
+            type=ref,event=branch
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=sha,format=short
+
+      - name: Сборка и публикация
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          # arm64 нужен самохостерам на Raspberry Pi и дешёвых ARM-серверах
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  contract:
+    needs: [lint, test]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: pip install -r requirements.txt
+
+      - name: Выгрузить спецификацию OpenAPI
+        env:
+          TASKER_JWT_SECRET: only-for-generating-the-spec-not-a-real-secret
+        run: |
+          python -c "
+          import json
+          from app.main import app
+          json.dump(app.openapi(), open('openapi.json', 'w'), ensure_ascii=False, indent=2)
+          "
+
+      # Клиенты генерируют код из этого файла — он и есть контракт между репозиториями
+      - name: Опубликовать спецификацию артефактом
+        uses: actions/upload-artifact@v4
+        with:
+          name: openapi
+          path: openapi.json
+
+      - name: Приложить спецификацию к релизу
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: openapi.json

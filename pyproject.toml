@@ -1,0 +1,15 @@
+[tool.pytest.ini_options]
+# Чтобы `from app...` и `from tests...` работали без установки пакета
+pythonpath = ["."]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+# B008 запрещает вызовы в значениях по умолчанию, но внедрение зависимостей
+# в FastAPI устроено именно так — Depends() иначе не объявить
+ignore = ["B008"]
