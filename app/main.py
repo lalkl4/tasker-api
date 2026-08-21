@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from prometheus_fastapi_instrumentator import Instrumentator
 from sqlalchemy import text
 
 from app.config import API_VERSIONS, MIN_CLIENT_VERSION, SERVER_VERSION, get_settings
@@ -49,6 +50,19 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+# Метрики в формате Prometheus. Отдаются на /metrics и снимаются изнутри
+# сети docker: наружу этот путь не проксируется — по нему видно, какие
+# эндпоинты существуют и насколько нагружен сервер.
+if settings.metrics_enabled:
+    Instrumentator(
+        # Пути, которые сами по себе шум: их вызывает инфраструктура, а не люди
+        excluded_handlers=["/metrics", "/healthz", "/readyz"],
+        # Длительность в квантилях считает Prometheus по гистограмме,
+        # а не приложение — так их можно складывать по нескольким репликам
+        should_group_status_codes=False,
+    ).instrument(app).expose(app, include_in_schema=False, tags=["ops"])
 
 
 @app.get("/.well-known/tasker", response_model=Discovery, tags=["discovery"])

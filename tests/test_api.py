@@ -228,3 +228,39 @@ def test_stats_counts_only_own_tasks(client):
 
     assert client.get("/api/v1/stats", headers=auth(a)).json()["total"] == 1
     assert client.get("/api/v1/stats", headers=auth(b)).json()["total"] == 0
+
+
+# ---------- метрики ----------
+
+
+def test_metrics_endpoint_speaks_prometheus(client):
+    res = client.get("/metrics")
+    assert res.status_code == 200
+    body = res.text
+    # Формат Prometheus: строки HELP и TYPE перед каждой метрикой
+    assert "# HELP" in body and "# TYPE" in body
+    assert "http_requests_total" in body
+
+
+def test_metrics_count_requests(client):
+    """Метрика обязана расти от реальных запросов, иначе она бесполезна."""
+    token = register(client, "anna@example.com")
+    for _ in range(3):
+        client.get("/api/v1/projects", headers=auth(token))
+
+    body = client.get("/metrics").text
+    lines = [
+        line
+        for line in body.splitlines()
+        if line.startswith("http_requests_total") and "/api/v1/projects" in line
+    ]
+    assert lines, "запросы к /api/v1/projects не попали в метрики"
+
+
+def test_probes_excluded_from_metrics(client):
+    """Пробы дёргает инфраструктура каждые несколько секунд — в метриках это шум."""
+    client.get("/healthz")
+    client.get("/readyz")
+    body = client.get("/metrics").text
+    assert "/healthz" not in body
+    assert "/readyz" not in body

@@ -41,6 +41,10 @@ class Settings(BaseSettings):
     # Публичный инстанс можно закрыть от новых регистраций
     allow_registration: bool = True
 
+    # Отдавать ли /metrics. Наружу этот путь не проксируется: по нему видно,
+    # какие эндпоинты существуют и насколько нагружен сервер.
+    metrics_enabled: bool = True
+
     @property
     def origins(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]

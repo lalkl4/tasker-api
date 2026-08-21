@@ -1,6 +1,7 @@
 alembic==1.19.1
 argon2-cffi==25.1.0
 fastapi==0.141.1
+prometheus-fastapi-instrumentator==8.1.0
 psycopg[binary]==3.2.12
 pydantic-settings==2.13.0
 pydantic[email]==2.13.4
