@@ -113,6 +113,63 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+  mirror:
+    name: Зеркало в Docker Hub
+    needs: [build]
+    runs-on: ubuntu-latest
+    # Только релизные теги: в Docker Hub попадает то, что люди ставят,
+    # а не каждая сборка из ветки.
+    # Переменная-выключатель, а не секрет: секреты в job-level `if`
+    # недоступны, и без неё задача падала бы у форков и до настройки.
+    if: startsWith(github.ref, 'refs/tags/v') && vars.DOCKERHUB_MIRROR == 'true'
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Вход в GHCR на чтение
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Вход в Docker Hub на запись
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Скопировать манифест
+        # imagetools копирует уже собранный multi-arch манифест между
+        # реестрами, не пересобирая образ. Иначе в Docker Hub уехал бы
+        # другой набор слоёв, и «тот же образ» перестало бы быть правдой.
+        env:
+          DOCKERHUB_NAMESPACE: lalkl4
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          SRC="ghcr.io/${{ github.repository }}:${VERSION}"
+          DST="docker.io/${DOCKERHUB_NAMESPACE}/tasker-api"
+
+          docker buildx imagetools create \
+            --tag "${DST}:${VERSION}" \
+            --tag "${DST}:latest" \
+            "${SRC}"
+
+          echo "Проверяю, что манифесты совпали:"
+          docker buildx imagetools inspect "${DST}:${VERSION}" --format '{{.Manifest.Digest}}'
+          docker buildx imagetools inspect "${SRC}" --format '{{.Manifest.Digest}}'
+
+      - name: Обновить описание на Docker Hub
+        # Пустая страница в Docker Hub обесценивает само зеркало:
+        # человек приходит туда именно читать, что это за образ
+        uses: peter-evans/dockerhub-description@v4
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          repository: lalkl4/tasker-api
+          readme-filepath: ./README.md
+
   contract:
     needs: [lint, test]
     runs-on: ubuntu-latest
